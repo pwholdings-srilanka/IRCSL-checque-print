@@ -1823,8 +1823,33 @@
       return fetch(input, options);
     }
 
+    function reportClientVisit(eventType, extra = {}) {
+      if (location.protocol === 'file:') return;
+      try {
+        fetch('/api/visit-log', {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventType,
+            ...getClientLoginMetadata(),
+            pagePath: window.location.pathname,
+            recordId: (typeof getUrlRecordId === 'function' ? getUrlRecordId() : '') || '',
+            referrer: document.referrer || '',
+            ...extra,
+          }),
+          cache: 'no-store',
+        }).catch(() => {});
+      } catch (_) {}
+    }
+
     function printCheque() {
       document.body.classList.add('cheque-print-authorized');
+      reportClientVisit('cheque_print', {
+        bank: document.getElementById('bankPreset')?.value || '',
+        docNum: document.getElementById('cqDocNumInput')?.value?.trim() || '',
+      });
       window.print();
     }
 
@@ -3359,6 +3384,7 @@
         }
       }
       initFromUrlParams();
+      reportClientVisit('page_visit');
       setTimeout(() => { checkAuth(); }, 1200);
     }
 

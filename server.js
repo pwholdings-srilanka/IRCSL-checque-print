@@ -4,7 +4,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { applySecurityHeaders } = require('./lib/security');
-const { closePool } = require('./lib/loginHistory');
+const { checkGeoAccess, sendGeoBlockedResponse } = require('./lib/geoGuard');
+const { closePool, recordLoginEvent } = require('./lib/loginHistory');
 
 // Auto-load .env file if present
 try {
@@ -33,6 +34,7 @@ const routes = {
   '/api/oauthCallback': require('./api/oauthCallback'),
   '/api/save-preset': require('./api/save-preset'),
   '/api/get-presets': require('./api/get-presets'),
+  '/api/visit-log': require('./api/visit-log'),
 };
 
 const staticFiles = new Set([
@@ -66,6 +68,24 @@ const server = http.createServer(async (req, res) => {
   }
 
   const pathname = parsedUrl.pathname;
+
+  // Enforce Sri Lanka-only geographic access across all endpoints & pages
+  const geo = await checkGeoAccess(req);
+  if (!geo.allowed) {
+    recordLoginEvent(req, {
+      eventType: 'geo_blocked',
+      success: false,
+      failureReason: 'country_blocked:' + (geo.countryCode || 'UNKNOWN'),
+      extraMeta: {
+        path: pathname,
+        method: req.method,
+        countryCode: geo.countryCode,
+        geoSource: geo.source,
+      },
+    }).catch(() => {});
+    sendGeoBlockedResponse(req, res, geo, pathname.startsWith('/api/'));
+    return;
+  }
 
   // Route API requests
   if (routes[pathname]) {
@@ -111,6 +131,25 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('File not found');
     return;
+  }
+
+  if (filename === 'index.html' && req.method === 'GET') {
+    const recordId =
+      parsedUrl.searchParams.get('id') ||
+      parsedUrl.searchParams.get('payment_id') ||
+      parsedUrl.searchParams.get('paymentID') ||
+      parsedUrl.searchParams.get('record_id') ||
+      null;
+    recordLoginEvent(req, {
+      eventType: 'site_load',
+      success: true,
+      extraMeta: {
+        path: pathname,
+        method: req.method,
+        countryCode: geo.countryCode,
+        recordId,
+      },
+    }).catch(() => {});
   }
 
   const ext = path.extname(filename);
