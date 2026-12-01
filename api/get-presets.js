@@ -3,14 +3,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { requireSession, sendJson } = require('../lib/chequeAuth');
+const { applySecurityHeaders } = require('../lib/security');
 
 const PRESETS_FILE = path.join(__dirname, '..', 'presets.json');
 
 module.exports = async function handler(req, res) {
+  applySecurityHeaders(res);
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(200);
+    res.writeHead(204);
     res.end();
     return;
   }

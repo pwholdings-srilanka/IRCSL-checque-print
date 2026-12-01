@@ -1,50 +1,54 @@
 // api/get-record.js
-// Fetches records, vendor payments, expenses, or recent payments list from Zoho Books for IRSCL
+// Fetches minimized records, vendor payments, expenses, or recent payments list from Zoho Books for IRSCL
 const { apiRequest, getStoredTokens, getAccessToken, ORG_ID } = require('../lib/zohoAuth');
 const { numberToWords, formatDateDigits, formatAmount } = require('../lib/words');
 const { isAcPayeeOnly } = require('../lib/paymentFields');
-const { requireSession } = require('../lib/chequeAuth');
-const url = require('url');
+const { requireSession, sendJson } = require('../lib/chequeAuth');
+const { applySecurityHeaders, validateOrgId, validateRecordId } = require('../lib/security');
+const url = require('node:url');
 
 module.exports = async function handler(req, res) {
+  applySecurityHeaders(res);
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(200);
+    res.writeHead(204);
     res.end();
     return;
   }
 
-  const query = req.query || url.parse(req.url, true).query || {};
-  const customRefreshToken = req.headers['x-zoho-refresh-token'] || query.refresh_token;
-
-  // Authorization check route
-  if (query.check === '1' || query.check === 'true' || query.check_auth === 'true' || query.type === 'auth_status') {
-    const tokens = getStoredTokens(customRefreshToken);
-    let authorized = !!(tokens && tokens.refresh_token);
-    let error = null;
-    if (query.test === 'true' && authorized) {
-      try {
-        await getAccessToken(customRefreshToken);
-      } catch (err) {
-        authorized = false;
-        error = err.message;
-      }
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      authorized,
-      error,
-      orgId: ORG_ID,
-      orgName: 'IRSCL',
-      hasRefreshToken: !!(tokens && tokens.refresh_token),
-      tokenMasked: tokens && tokens.refresh_token ? '••••••••••••••••••••••••' : null,
-    }));
+  if (req.method !== 'GET') {
+    sendJson(res, 405, { error: 'Method not allowed.' });
     return;
   }
 
   const session = await requireSession(req, res);
   if (!session) return;
+
+  const query = req.query || url.parse(req.url, true).query || {};
+
+  // Authorization check route (requires authenticated app session)
+  if (query.check === '1' || query.check === 'true' || query.check_auth === 'true' || query.type === 'auth_status') {
+    const tokens = getStoredTokens();
+    let authorized = !!(tokens && tokens.refresh_token);
+    let error = null;
+    if (query.test === 'true' && authorized) {
+      try {
+        await getAccessToken();
+      } catch (err) {
+        authorized = false;
+        error = 'Zoho authorization verification failed.';
+      }
+    }
+    sendJson(res, 200, {
+      authorized,
+      error,
+      orgId: ORG_ID,
+      orgName: 'IRSCL',
+      hasRefreshToken: !!(tokens && tokens.refresh_token),
+    });
+    return;
+  }
 
   let type = query.type;
   if (!type) {
@@ -54,54 +58,66 @@ module.exports = async function handler(req, res) {
     else type = 'vendorpayment';
   }
 
-  const id = query.id || query.payment_id || query.paymentID || query.paymentId ||
-             query.record_id || query.recordId || query.bill_payment_id ||
-             query.purchaseorder_id || query.purchaseorderID || query.po_id || query.poId ||
-             query.bill_id || query.billId || query.billID ||
-             query.expense_id || query.expenseId || query.expenseID;
-  let orgId = query.organization_id || query.organizationID || query.orgId || query.org_id || ORG_ID;
-  if (!orgId || orgId === '933829154' || String(orgId).startsWith('935')) {
+  const rawId = query.id || query.payment_id || query.paymentID || query.paymentId ||
+                query.record_id || query.recordId || query.bill_payment_id ||
+                query.purchaseorder_id || query.purchaseorderID || query.po_id || query.poId ||
+                query.bill_id || query.billId || query.billID ||
+                query.expense_id || query.expenseId || query.expenseID;
+
+  let orgId = String(query.organization_id || query.organizationID || query.orgId || query.org_id || ORG_ID).trim();
+  if (!validateOrgId(orgId) || orgId === '933829154' || orgId.startsWith('935')) {
     orgId = ORG_ID;
   }
 
   try {
-    // Organizations list
+    // Organizations list (minimized fields)
     if (type === 'organizations' || type === 'orgs') {
-      const accessToken = await getAccessToken(customRefreshToken);
-      const resOrg = await fetch('https://www.zohoapis.com/books/v3/organizations', {
-        headers: { Authorization: `Zoho-oauthtoken ${accessToken}` }
-      });
-      const dataOrg = await resOrg.json();
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(dataOrg));
+      const apiRes = await apiRequest('GET', '/organizations', null, orgId);
+      const rawOrgs = (apiRes.data && apiRes.data.organizations) || [];
+      const organizations = rawOrgs.map(o => ({
+        organization_id: String(o.organization_id || ''),
+        name: String(o.name || ''),
+        is_default_org: Boolean(o.is_default_org),
+      }));
+      sendJson(res, 200, { organizations });
       return;
     }
 
-    // Recent payments list (for quick loader modal)
+    // Recent payments list (minimized projection: prevents exposing raw Zoho internal fields)
     if (type === 'list') {
-      const apiRes = await apiRequest('GET', `/vendorpayments?per_page=50&sort_column=date&sort_order=D`, null, orgId, customRefreshToken);
+      const apiRes = await apiRequest('GET', '/vendorpayments?per_page=50&sort_column=date&sort_order=D', null, orgId);
       if (apiRes.status >= 400) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: apiRes.data?.message || JSON.stringify(apiRes.data) }));
+        sendJson(res, 200, { success: false, error: 'Failed to load payments from Zoho Books.' });
         return;
       }
-      const payments = (apiRes.data && apiRes.data.vendorpayments) || [];
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, payments }));
+      const rawPayments = (apiRes.data && apiRes.data.vendorpayments) || [];
+      const payments = rawPayments.map(p => ({
+        payment_id: String(p.payment_id || ''),
+        payment_number: String(p.payment_number || ''),
+        vendor_name: String(p.vendor_name || ''),
+        date: String(p.date || ''),
+        amount: Number(p.amount) || 0,
+      }));
+      sendJson(res, 200, { success: true, payments });
       return;
     }
 
-    if (!id) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Missing Record ID (paymentID or expenseID)' }));
+    if (!rawId) {
+      sendJson(res, 400, { error: 'Missing Record ID.' });
+      return;
+    }
+
+    const id = String(rawId).trim();
+    if (!validateRecordId(id)) {
+      sendJson(res, 400, { error: 'Invalid Record ID format.' });
       return;
     }
 
     // Single vendorpayment / cheque / voucher
     if (type === 'vendorpayment' || type === 'cheque' || type === 'voucher') {
-      const apiRes = await apiRequest('GET', `/vendorpayments/${id}`, null, orgId, customRefreshToken);
+      const apiRes = await apiRequest('GET', `/vendorpayments/${encodeURIComponent(id)}`, null, orgId);
       if (apiRes.status >= 400) {
-        throw new Error(JSON.stringify(apiRes.data));
+        throw new Error(`Zoho API status ${apiRes.status}`);
       }
       const p = (apiRes.data && apiRes.data.vendorpayment) || {};
 
@@ -124,10 +140,10 @@ module.exports = async function handler(req, res) {
       const acPayeeOnly = isAcPayeeOnly(customFields);
 
       const poNum = query.po_number || query.purchaseorder_number || query.po;
-      const refNum = poNum ? `${p.reference_number || ''} (PO: ${poNum})`.trim() : (p.reference_number || '');
+      const safePo = poNum ? String(poNum).replace(/[^\w.-]/g, '').slice(0, 40) : '';
+      const refNum = safePo ? `${p.reference_number || ''} (PO: ${safePo})`.trim() : (p.reference_number || '');
 
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
+      sendJson(res, 200, {
         success: true,
         type: 'vendorpayment',
         paymentId: p.payment_id,
@@ -140,19 +156,18 @@ module.exports = async function handler(req, res) {
         amountInWords,
         bankName: printBank,
         isAcPayeeOnly: acPayeeOnly,
-        accountName: p.paid_through_account_name,
         currencySymbol: p.currency_symbol || 'Rs',
         referenceNumber: refNum,
         description: p.description || '',
-      }));
+      });
       return;
     }
 
     // Purchase Order
     if (type === 'purchaseorder' || type === 'po') {
-      const apiRes = await apiRequest('GET', `/purchaseorders/${id}`, null, orgId, customRefreshToken);
+      const apiRes = await apiRequest('GET', `/purchaseorders/${encodeURIComponent(id)}`, null, orgId);
       if (apiRes.status >= 400) {
-        throw new Error(JSON.stringify(apiRes.data));
+        throw new Error(`Zoho API status ${apiRes.status}`);
       }
       const po = (apiRes.data && apiRes.data.purchaseorder) || {};
       const payeeName = po.vendor_name || '—';
@@ -161,8 +176,7 @@ module.exports = async function handler(req, res) {
       const amountInWords = numberToWords(amount);
       const amountFormatted = formatAmount(amount);
 
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
+      sendJson(res, 200, {
         success: true,
         type: 'purchaseorder',
         poId: po.purchaseorder_id,
@@ -177,15 +191,15 @@ module.exports = async function handler(req, res) {
         currencySymbol: po.currency_symbol || 'Rs',
         referenceNumber: po.purchaseorder_number || po.reference_number || '',
         description: `PO #${po.purchaseorder_number || ''}`,
-      }));
+      });
       return;
     }
 
     // Bill
     if (type === 'bill') {
-      const apiRes = await apiRequest('GET', `/bills/${id}`, null, orgId, customRefreshToken);
+      const apiRes = await apiRequest('GET', `/bills/${encodeURIComponent(id)}`, null, orgId);
       if (apiRes.status >= 400) {
-        throw new Error(JSON.stringify(apiRes.data));
+        throw new Error(`Zoho API status ${apiRes.status}`);
       }
       const b = (apiRes.data && apiRes.data.bill) || {};
       const payeeName = b.vendor_name || '—';
@@ -194,8 +208,7 @@ module.exports = async function handler(req, res) {
       const amountInWords = numberToWords(amount);
       const amountFormatted = formatAmount(amount);
 
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
+      sendJson(res, 200, {
         success: true,
         type: 'bill',
         billId: b.bill_id,
@@ -210,15 +223,15 @@ module.exports = async function handler(req, res) {
         currencySymbol: b.currency_symbol || 'Rs',
         referenceNumber: b.bill_number || b.reference_number || '',
         description: `Bill #${b.bill_number || ''}`,
-      }));
+      });
       return;
     }
 
     // Expense
     if (type === 'expense') {
-      const apiRes = await apiRequest('GET', `/expenses/${id}`, null, orgId, customRefreshToken);
+      const apiRes = await apiRequest('GET', `/expenses/${encodeURIComponent(id)}`, null, orgId);
       if (apiRes.status >= 400) {
-        throw new Error(JSON.stringify(apiRes.data));
+        throw new Error(`Zoho API status ${apiRes.status}`);
       }
       const exp = (apiRes.data && apiRes.data.expense) || {};
       const payeeName = exp.vendor_name || exp.paid_to || '—';
@@ -227,8 +240,7 @@ module.exports = async function handler(req, res) {
       const amountInWords = numberToWords(amount);
       const amountFormatted = formatAmount(amount);
 
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
+      sendJson(res, 200, {
         success: true,
         type: 'expense',
         expenseId: exp.expense_id,
@@ -240,23 +252,25 @@ module.exports = async function handler(req, res) {
         amountFormatted,
         amountInWords,
         bankName: exp.paid_through_account_name || '',
-        accountName: exp.paid_through_account_name,
         currencySymbol: exp.currency_symbol || 'Rs',
         referenceNumber: exp.reference_number || '',
         description: exp.description || '',
-      }));
+      });
       return;
     }
 
-    res.writeHead(400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: `Unsupported type '${type}'. Use 'vendorpayment', 'expense', or 'list'.` }));
+    sendJson(res, 400, { error: 'Unsupported record type.' });
   } catch (err) {
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
+    console.error('[get-record] error:', err && err.message ? err.message : err);
+    const isAuthError = err && (
+      err.code === 'NOT_AUTHORIZED' ||
+      String(err.message || '').includes('invalid_token') ||
+      String(err.message || '').includes('invalid_code')
+    );
+    sendJson(res, 500, {
       success: false,
-      error: err.message,
-      isAuthError: err.code === 'NOT_AUTHORIZED' || err.message.includes('invalid_token') || err.message.includes('invalid_code'),
-    }));
+      error: isAuthError ? 'Zoho authorization required.' : 'Failed to fetch record from Zoho Books.',
+      isAuthError,
+    });
   }
 };
-

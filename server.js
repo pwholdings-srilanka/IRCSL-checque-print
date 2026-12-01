@@ -1,8 +1,10 @@
 // server.js
-// Node.js HTTP server for PW Holdings Cheque Printer
+// Node.js HTTP server for IRSCL Cheque Printer
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { applySecurityHeaders } = require('./lib/security');
+const { closePool } = require('./lib/loginHistory');
 
 // Auto-load .env file if present
 try {
@@ -36,9 +38,9 @@ const routes = {
 
 const staticFiles = new Set([
   'index.html',
-  'cheque.css',
-  'cheque.js',
-  'presets.js',
+  'fonts/plus-jakarta-sans.woff2',
+  'fonts/space-mono-400.woff2',
+  'fonts/space-mono-700.woff2',
 ]);
 
 const mimeTypes = {
@@ -46,14 +48,25 @@ const mimeTypes = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
 };
 
 const server = http.createServer(async (req, res) => {
-  const parsedUrl = new URL(req.url, 'http://localhost');
-  const pathname = parsedUrl.pathname.replace('/.netlify/functions/', '/api/');
+  applySecurityHeaders(res);
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(req.url, 'http://localhost');
+  } catch (_) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('400 Bad Request');
+    return;
+  }
+
+  const pathname = parsedUrl.pathname;
 
   // Route API requests
   if (routes[pathname]) {
@@ -61,27 +74,33 @@ const server = http.createServer(async (req, res) => {
     try {
       await routes[pathname](req, res);
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: err.message }));
+      console.error(`[server] route ${pathname} error:`, err && err.message ? err.message : err);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: 'Internal server error.' }));
     }
     return;
   }
 
-  // Handle root callback if Zoho redirected to http://localhost:8888/?code=...
+  // Handle root callback if Zoho redirected to /?code=...
   if ((pathname === '/' || pathname === '/index.html') && parsedUrl.searchParams.has('code')) {
     req.query = Object.fromEntries(parsedUrl.searchParams);
-    req.query.customRedirectUri = `${parsedUrl.protocol}//${parsedUrl.host}/`;
+    req.query.isRootCallback = '1';
     try {
       await routes['/api/oauthCallback'](req, res);
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: err.message }));
+      console.error('[server] oauthCallback error:', err && err.message ? err.message : err);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: 'OAuth callback error.' }));
     }
     return;
   }
 
-  // Route static files
-  let filename = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  // Route whitelisted static files
+  const filename = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   if (!staticFiles.has(filename)) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('404 Not Found');
@@ -96,10 +115,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(filename);
+  const cacheControl = ext === '.woff2'
+    ? 'public, max-age=31536000, immutable'
+    : 'no-cache, no-store, must-revalidate';
+
   res.writeHead(200, {
     'Content-Type': mimeTypes[ext] || 'application/octet-stream',
-    'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    'Cache-Control': cacheControl,
   });
   fs.createReadStream(filePath).pipe(res);
 });
@@ -107,10 +129,17 @@ const server = http.createServer(async (req, res) => {
 const PORT = process.env.PORT || 8888;
 server.listen(PORT, () => {
   console.log(`====================================================`);
-  console.log(` PW Holdings Cheque Printer Running at:`);
+  console.log(` IRSCL Cheque Printer Running at:`);
   console.log(` http://localhost:${PORT}`);
   console.log(`====================================================`);
 });
 
-module.exports = server;
+function shutdown() {
+  server.close(() => {
+    closePool().finally(() => process.exit(0));
+  });
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
+module.exports = server;

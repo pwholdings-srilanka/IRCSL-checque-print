@@ -4,9 +4,29 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IRSCL — Intelligent Cheque Writer &amp; Printer</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
   <style>
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      font-style: normal;
+      font-weight: 400 800;
+      font-display: swap;
+      src: url('/fonts/plus-jakarta-sans.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Space Mono';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('/fonts/space-mono-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Space Mono';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('/fonts/space-mono-700.woff2') format('woff2');
+    }
+
     :root {
       --bg-dark: #0f172a;
       --panel-dark: #1e293b;
@@ -29,12 +49,12 @@
       margin: 0;
       background: var(--bg-dark);
       color: var(--text-main);
-      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
       min-height: 100vh;
       -webkit-font-smoothing: antialiased;
     }
 
-    .num, .mono { font-family: 'Space Mono', monospace; }
+    .num, .mono { font-family: 'Space Mono', 'Consolas', monospace; }
 
     /* File Protocol Warning Banner */
     .file-warn-banner {
@@ -950,8 +970,8 @@
 
   <!-- Warning when user double clicks index.html directly from file system -->
   <div class="file-warn-banner" id="fileWarnBanner">
-    ⚠️ <strong>Local Server Not Running:</strong> You opened this directly as a <code>file:///</code> file. Netlify functions cannot execute under <code>file:///</code>.
-    <br>👉 Please double-click <strong><code>start.bat</code></strong> inside <code>C:\Users\Asus\Downloads\pw-cheque-printer</code> to start the local server (<strong>http://localhost:8888</strong>), or deploy to Netlify.
+    ⚠️ <strong>Local Server Not Running:</strong> You opened this directly as a <code>file:///</code> file. Server APIs cannot execute under <code>file:///</code>.
+    <br>👉 Please double-click <strong><code>start.bat</code></strong> in the application folder to start the local server (<strong>http://localhost:8888</strong>).
   </div>
 
   <section class="pin-auth-screen" id="pinAuthScreen" aria-labelledby="pinAuthTitle">
@@ -1573,6 +1593,42 @@
     let settingsAuthAttempt = 0;
     let settingsAuthInProgress = false;
 
+    function getClientLoginMetadata() {
+      let tz = '';
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
+      const screenRes = (window.screen && window.screen.width && window.screen.height)
+        ? `${window.screen.width}x${window.screen.height}`
+        : '';
+      const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+      return {
+        clientTimezone: tz,
+        clientLocale: navigator.language || '',
+        screenResolution: screenRes,
+        clientPlatform: platform,
+      };
+    }
+
+    // Deter browser Developer Tools, View Source, Save Page, and context menu
+    document.addEventListener('contextmenu', event => {
+      event.preventDefault();
+    });
+    document.addEventListener('dragstart', event => {
+      event.preventDefault();
+    });
+    document.addEventListener('keydown', event => {
+      const key = String(event.key || '').toLowerCase();
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
+      const isDevToolsCombo =
+        key === 'f12' ||
+        (ctrlOrMeta && event.shiftKey && ['i', 'j', 'c', 'k'].includes(key)) ||
+        (event.metaKey && event.altKey && ['i', 'j', 'c', 'u'].includes(key)) ||
+        (ctrlOrMeta && ['u', 's'].includes(key));
+      if (isDevToolsCombo) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
+
     function setPinAuthMessage(message) {
       document.getElementById('pinAuthError').textContent = message || '';
     }
@@ -1641,15 +1697,17 @@
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: input.value }),
+          body: JSON.stringify({ pin: input.value, ...getClientLoginMetadata() }),
           cache: 'no-store',
         });
         const body = await response.json().catch(() => ({}));
         if (attempt !== settingsAuthAttempt) return;
         if (!response.ok || !body.authorized || typeof body.settingsAuthorization !== 'string') {
-          document.getElementById('settingsPinError').textContent = response.status === 503
-            ? 'Settings verification is temporarily unavailable. Please retry.'
-            : 'Incorrect PIN. Try again.';
+          document.getElementById('settingsPinError').textContent = response.status === 429
+            ? 'Too many failed attempts. Please wait a few minutes and try again.'
+            : (response.status === 503
+              ? 'Settings verification is temporarily unavailable. Please retry.'
+              : 'Incorrect PIN. Try again.');
           input.value = '';
           document.getElementById('settingsPinCount').textContent = '0 / 16 digits';
           input.focus();
@@ -1815,14 +1873,16 @@
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: input.value }),
+          body: JSON.stringify({ pin: input.value, ...getClientLoginMetadata() }),
           cache: 'no-store',
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok || !body.authenticated) {
-          setPinAuthMessage(response.status === 503
-            ? 'Secure sign-in is unavailable. Check the server configuration and try again.'
-            : 'Incorrect PIN. Try again.');
+          setPinAuthMessage(response.status === 429
+            ? 'Too many failed attempts. Please wait a few minutes and try again.'
+            : (response.status === 503
+              ? 'Secure sign-in is unavailable. Check the server configuration and try again.'
+              : 'Incorrect PIN. Try again.'));
           input.value = '';
           document.getElementById('pinDigitCount').textContent = '0 / 16 digits';
           input.focus();
@@ -2113,8 +2173,9 @@
       }
 
       const val = Number(num) || 0;
-      const intPart = Math.floor(val);
-      const cents = Math.round((val - intPart) * 100);
+      const wholeCents = Math.round(val * 100);
+      const intPart = Math.floor(wholeCents / 100);
+      const cents = wholeCents % 100;
 
       const wordsPart = intPart === 0 ? 'Zero' : inWords(intPart);
       const centsPart = cents === 0 ? 'Zero' : inWords(cents);
@@ -2131,17 +2192,20 @@
       currentRecord.amountInWords = applyTextCase(rawWords, wordsCase);
       document.getElementById('cqWordsInput').value = currentRecord.amountInWords;
       updateLiveCheque();
-    loadQuickPayments(true); // startup load
     }
 
     function onDateChange() {
       const dateVal = document.getElementById('cqDateInput').value;
       if (!dateVal) return;
       const parts = dateVal.split('-');
+      if (parts.length !== 3) return;
+      const year = (parts[0] || '').padStart(4, '0');
+      const month = (parts[1] || '').padStart(2, '0');
+      const day = (parts[2] || '').padStart(2, '0');
       currentRecord.dateDigits = {
-        d1: parts[2][0], d2: parts[2][1],
-        m1: parts[1][0], m2: parts[1][1],
-        y1: parts[0][0], y2: parts[0][1], y3: parts[0][2], y4: parts[0][3]
+        d1: day[0] || '', d2: day[1] || '',
+        m1: month[0] || '', m2: month[1] || '',
+        y1: year[0] || '', y2: year[1] || '', y3: year[2] || '', y4: year[3] || ''
       };
       updateLiveCheque();
     }
@@ -2158,19 +2222,17 @@
       const val = (sel && sel.value) ? sel.value : (isStub ? 'env10' : 'monarch');
       const styleEl = document.getElementById('printPageStyle');
       if (!styleEl) return;
-      
-      let pageRule = '@page { size: portrait; margin: 0mm !important; }';
+      const isLandscape = currentRotation === 0 || currentRotation === 180;
+
+      let pageRule = `@page { size: ${isLandscape ? 'landscape' : 'portrait'}; margin: 0mm !important; }`;
       if (val === 'env10') {
-        // Envelope #10 (4.125" x 9.5" = 104.8mm x 241.3mm) - Perfect for Cheque (178mm) + Stub (55mm)
-        pageRule = '@page { size: 104.8mm 241.3mm; margin: 0mm !important; }';
+        pageRule = `@page { size: ${isLandscape ? '241.3mm 104.8mm' : '104.8mm 241.3mm'}; margin: 0mm !important; }`;
       } else if (val === 'custom240') {
-        // Exact 89mm x 240mm Cheque + Stub
-        pageRule = '@page { size: 89mm 240mm; margin: 0mm !important; }';
+        pageRule = `@page { size: ${isLandscape ? '240mm 89mm' : '89mm 240mm'}; margin: 0mm !important; }`;
       } else if (val === 'monarch') {
-        // Envelope Monarch (3.875" x 7.5" = 98.4mm x 190.5mm) - For Single Cheque Leaf
-        pageRule = '@page { size: 98.4mm 190.5mm; margin: 0mm !important; }';
+        pageRule = `@page { size: ${isLandscape ? '190.5mm 98.4mm' : '98.4mm 190.5mm'}; margin: 0mm !important; }`;
       } else if (val === 'a4') {
-        pageRule = '@page { size: 210mm 297mm; margin: 0mm !important; }';
+        pageRule = `@page { size: ${isLandscape ? '297mm 210mm' : '210mm 297mm'}; margin: 0mm !important; }`;
       }
       styleEl.textContent = pageRule;
     }
@@ -2425,7 +2487,6 @@
         shortLabel = '270° Canon Tray';
         badgeText = '📥 270° Canon Tray (Date First)';
         document.body.classList.add('feed-vert-canon');
-        if (styleEl) styleEl.textContent = '@page { size: portrait; margin: 0mm !important; }';
         const curLeft = parseFloat(document.getElementById('calMasterLeft')?.value || 0);
         if (curLeft === 0) {
           const b = document.getElementById('bankPreset')?.value || 'commercial';
@@ -2438,7 +2499,6 @@
       } else if (deg === 90) {
         shortLabel = '90° Vertical';
         badgeText = '📥 90° Vertical (Logo First)';
-        if (styleEl) styleEl.textContent = '@page { size: portrait; margin: 0mm !important; }';
         const curLeft = parseFloat(document.getElementById('calMasterLeft')?.value || 0);
         if (curLeft === 0) {
           const b = document.getElementById('bankPreset')?.value || 'commercial';
@@ -2452,7 +2512,6 @@
         shortLabel = '0° Horizontal';
         badgeText = '📄 0° Horizontal (Wide Edge)';
         document.body.classList.add('feed-horizontal');
-        if (styleEl) styleEl.textContent = '@page { size: landscape; margin: 0mm !important; }';
         const curLeft = parseFloat(document.getElementById('calMasterLeft')?.value || 0);
         if (curLeft === 60.5 || curLeft === 79.0) {
           if (document.getElementById('calMasterLeft')) document.getElementById('calMasterLeft').value = 0;
@@ -2464,7 +2523,6 @@
         shortLabel = '180° Inverted';
         badgeText = '🔄 180° Inverted';
         document.body.classList.add('feed-horizontal');
-        if (styleEl) styleEl.textContent = '@page { size: landscape; margin: 0mm !important; }';
         const curLeft = parseFloat(document.getElementById('calMasterLeft')?.value || 0);
         if (curLeft === 60.5 || curLeft === 79.0) {
           if (document.getElementById('calMasterLeft')) document.getElementById('calMasterLeft').value = 0;
@@ -2478,6 +2536,7 @@
       if (badgeRot) badgeRot.textContent = badgeText;
 
       localStorage.setItem('pw_cheque_rotation', String(deg));
+      updatePrintPageSize();
       updateCalib();
     }
 
@@ -2489,11 +2548,14 @@
       toast(`Orientation set: ${nextDeg}°`);
     }
 
-    function updateFeedMode() {
-      const savedRot = parseInt(localStorage.getItem('pw_cheque_rotation') || '0', 10);
-      setChequeRotation(savedRot);
+    function setMasterOffset(top, left) {
+      if (document.getElementById('calMasterTop')) document.getElementById('calMasterTop').value = top;
+      if (document.getElementById('calMasterLeft')) document.getElementById('calMasterLeft').value = left;
+      updateCalib();
+      toast(`Shifted: Top ${top}mm, Left ${left}mm`);
     }
-function nudgeMaster(dTop, dLeft) {
+
+    function nudgeMaster(dTop, dLeft) {
       const curTop = parseFloat(document.getElementById('calMasterTop')?.value || 0);
       const curLeft = parseFloat(document.getElementById('calMasterLeft')?.value || 0);
       const newTop = Math.max(0, Math.round((curTop + dTop) * 10) / 10);
@@ -2894,7 +2956,7 @@ function nudgeMaster(dTop, dLeft) {
         el.innerHTML = orgs.map(o => {
           const isSelected = String(o.organization_id) === String(currentOrgId);
           const isDefault = o.is_default_org ? ' (Default)' : '';
-          return `<option value="${o.organization_id}" data-name="${escapeHtml(o.name)}" ${isSelected ? 'selected' : ''}>${escapeHtml(o.name)}${isDefault}</option>`;
+          return `<option value="${escapeHtml(o.organization_id)}" data-name="${escapeHtml(o.name)}" ${isSelected ? 'selected' : ''}>${escapeHtml(o.name)}${isDefault}</option>`;
         }).join('');
       });
     }
@@ -2975,40 +3037,9 @@ function nudgeMaster(dTop, dLeft) {
       }
     }
 
-    function getRefreshToken() {
-      const saved = (document.getElementById('cfgRefreshToken') && document.getElementById('cfgRefreshToken').value.trim()) || localStorage.getItem('zoho_refresh_token');
-      // Invalidate old, revoked, or corrupted tokens
-      if (saved && saved.length > 20 && !saved.includes('9187') && !saved.includes('57cc') && !saved.includes('57ec')) {
-        return saved;
-      }
-      try { 
-        localStorage.setItem('zoho_refresh_token', DEFAULT_REFRESH_TOKEN); 
-      } catch(_) {}
-      if (document.getElementById('cfgRefreshToken')) {
-        document.getElementById('cfgRefreshToken').value = DEFAULT_REFRESH_TOKEN;
-      }
-      return DEFAULT_REFRESH_TOKEN;
-    }
-
-    function saveManualRefreshToken() {
-      const val = document.getElementById('cfgRefreshToken').value.trim();
-      if (val) {
-        localStorage.setItem('zoho_refresh_token', val);
-        toast('✅ Saved Zoho Refresh Token permanently!');
-        checkAuth();
-        fetchZohoOrganizations();
-      }
-    }
-
     window.addEventListener('message', (e) => {
+      if (e.origin !== window.location.origin) return;
       if (e.data && e.data.type === 'ZOHO_AUTH_SUCCESS') {
-        const rt = (e.data.tokens && e.data.tokens.refreshToken) || e.data.refreshToken;
-        if (rt) {
-          localStorage.setItem('zoho_refresh_token', rt);
-          if (document.getElementById('cfgRefreshToken')) {
-            document.getElementById('cfgRefreshToken').value = rt;
-          }
-        }
         toast('✅ Zoho Books Connected Permanently!');
         checkAuth();
         fetchZohoOrganizations();
@@ -3025,11 +3056,7 @@ function nudgeMaster(dTop, dLeft) {
     }
 
     function onQuickPaymentSelect(val) {
-      if (!val) return;
-      if (val === 'unlock') {
-        
-        return;
-      }
+      if (!val || val === 'unlock') return;
       selectPayment(val);
     }
 
@@ -3039,51 +3066,31 @@ function nudgeMaster(dTop, dLeft) {
         data.isAcPayeeOnly ? 'cross_h_ac_payee' : 'no_crossing';
     }
 
-    function promptMepKey() { return; }
-
-    function saveManualAppKey() {
-      const val = document.getElementById('cfgAppKey')?.value.trim();
-      if (val) {
-        localStorage.setItem('app_key', val);
-        toast('✅ IRSCL Access Key saved!');
-        loadQuickPayments(true);
-        loadRecentPayments();
-      }
-    }
-
     // Load Quick Payments Dropdown & Auto-select
     async function loadQuickPayments(manualTrigger = false) {
       const sel = document.getElementById('quickPaymentSelect');
-      const btnUnlock = document.getElementById('btnUnlockKey');
       if (!sel) return;
-      // security bypassed via server .env
-      if (btnUnlock) btnUnlock.style.display = 'none';
       if (manualTrigger) toast('🔄 Fetching recent Zoho payments for ' + currentOrgName + '...');
-      
+
       try {
-        const rt = "";
-        const res = await protectedFetch(`/api/get-record?type=list&organizationID=${getOrgId()}`, {
-          headers: {
-            
-            
-            
-          }
-        });
+        const res = await protectedFetch(`/api/get-record?type=list&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
         if (data.requiresAuth) return;
         if (data.requiresLogin || res.status === 401) {
-          sel.innerHTML = '<option value="unlock">🔒 Access Restricted — Click to Unlock (Key: 851035268)</option>';
-          if (btnUnlock) btnUnlock.style.display = 'inline-block';
+          sel.innerHTML = '<option value="">🔒 Authentication Required</option>';
           return;
         }
         if (data.success && data.payments && data.payments.length > 0) {
           sel.innerHTML = '<option value="">⚡ Select Zoho Payment (' + data.payments.length + ' available)...</option>' +
             data.payments.map(p => {
               const amt = Number(p.amount || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 });
-              return `<option value="${p.payment_id}">${p.vendor_name || 'Vendor'} — Rs ${amt} (#${p.payment_number || p.payment_id.slice(-6)}) [${p.date}]</option>`;
+              const pid = escapeHtml(p.payment_id || '');
+              const pnum = escapeHtml(p.payment_number || String(p.payment_id || '').slice(-6));
+              const vname = escapeHtml(p.vendor_name || 'Vendor');
+              const pdate = escapeHtml(p.date || '');
+              return `<option value="${pid}">${vname} — Rs ${amt} (#${pnum}) [${pdate}]</option>`;
             }).join('');
 
-          // Preserve currently selected payment in the dropdown
           const activeId = (currentRecord && (currentRecord.paymentId || currentRecord.payment_id)) || getUrlRecordId();
           if (activeId) {
             sel.value = activeId;
@@ -3091,9 +3098,9 @@ function nudgeMaster(dTop, dLeft) {
         } else if (data.error) {
           console.error('Zoho load error:', data.error);
           sel.innerHTML = '<option value="">(Error connecting to Zoho — Click to Retry)</option>';
-          toast('⚠️ Zoho: ' + (typeof data.error === 'string' ? data.error : JSON.stringify(data.error)));
+          toast('⚠️ Zoho: ' + (typeof data.error === 'string' ? data.error : 'Connection error'));
         } else {
-          sel.innerHTML = '<option value="">(No payments found in ' + currentOrgName + ')</option>';
+          sel.innerHTML = `<option value="">(No payments found in ${escapeHtml(currentOrgName)})</option>`;
         }
       } catch (err) {
         sel.innerHTML = '<option value="">(Error loading payments)</option>';
@@ -3113,7 +3120,7 @@ function nudgeMaster(dTop, dLeft) {
         onOrganizationChange(urlOrgId, false);
       }
       const orgId = urlOrgId || getOrgId() || '851035268';
-      
+
       let type = params.get('type');
       if (!type) {
         if (poId) type = 'purchaseorder';
@@ -3130,21 +3137,14 @@ function nudgeMaster(dTop, dLeft) {
 
       toast('⚡ Loading Cheque details from IRSCL Zoho Books...');
       try {
-        const rt = "";
-        let fetchUrl = `/api/get-record?type=${type}&id=${id}&organizationID=${orgId}`;
+        let fetchUrl = `/api/get-record?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}&organizationID=${encodeURIComponent(orgId)}`;
         if (poNum) fetchUrl += `&po_number=${encodeURIComponent(poNum)}`;
 
-        const res = await protectedFetch(fetchUrl, {
-          headers: {
-            
-            
-            
-          }
-        });
+        const res = await protectedFetch(fetchUrl);
         const data = await res.json();
         if (data.requiresAuth) return;
         if (data.requiresLogin || res.status === 401) {
-          toast('🔒 Access Restricted: IRSCL Key required for remote access');
+          toast('🔒 Access Restricted: PIN required');
           loadQuickPayments(false);
           return;
         }
@@ -3155,7 +3155,6 @@ function nudgeMaster(dTop, dLeft) {
           if (data.type === 'vendorpayment') setPaymentCrossingMode(data);
           switchView('cheque');
 
-          // Auto-fill Controls
           document.getElementById('cqPayeeInput').value = data.payeeName || '';
           document.getElementById('cqAmountInput').value = data.amount || 0;
           const wordsCase = document.getElementById('cqWordsCase')?.value || 'title';
@@ -3172,14 +3171,7 @@ function nudgeMaster(dTop, dLeft) {
           if (document.getElementById('cqDescInput')) {
             document.getElementById('cqDescInput').value = data.description || '';
           }
-          if (document.getElementById('cqDocNumInput')) {
-            document.getElementById('cqDocNumInput').value = data.paymentNumber || data.referenceNumber || data.billNumber || data.expenseNumber || '';
-          }
-          if (document.getElementById('cqDescInput')) {
-            document.getElementById('cqDescInput').value = data.description || '';
-          }
 
-          // Auto-detect bank if present
           if (data.bankName) {
             const b = data.bankName.toLowerCase();
             if (b.includes('sampath')) document.getElementById('bankPreset').value = 'sampath';
@@ -3206,40 +3198,10 @@ function nudgeMaster(dTop, dLeft) {
       }
     }
 
-    function isLocalHost() {
-      const h = window.location.hostname;
-      return h === 'localhost' || h === '127.0.0.1' || h === '::1' || !h;
-    }
-
-    function getSessionToken() {
-      const p = new URLSearchParams(window.location.search);
-      const urlToken = p.get('session_token') || p.get('session');
-      if (urlToken) {
-        sessionStorage.setItem('session_token', urlToken);
-        p.delete('session_token');
-        p.delete('session');
-        const newSearch = p.toString() ? '?' + p.toString() : window.location.pathname;
-        window.history.replaceState({}, document.title, newSearch);
-        return urlToken;
-      }
-      return sessionStorage.getItem('session_token') || '';
-    }
-
-    function getUrlKey() {
-      const p = new URLSearchParams(window.location.search);
-      const k = p.get('key');
-      if (k) {
-        localStorage.setItem('app_key', k);
-        return k;
-      }
-      return localStorage.getItem('app_key') || '';
-    }
-
-    function checkMepSecurity() { return true; }
-
     function startZohoSsoAuth() {
-      const returnUrl = window.location.pathname + window.location.search;
-      window.location.href = '/api/oauthStart?returnTo=' + encodeURIComponent(returnUrl);
+      const rawReturn = window.location.pathname + window.location.search;
+      const safeReturn = /^\/(?!\/)/.test(rawReturn) ? rawReturn : '/';
+      window.location.href = '/api/oauthStart?returnTo=' + encodeURIComponent(safeReturn);
     }
 
     async function checkAuth() {
@@ -3250,20 +3212,11 @@ function nudgeMaster(dTop, dLeft) {
         text.textContent = 'Run via start.bat';
         return;
       }
-      const rt = "";
-      if (document.getElementById('cfgRefreshToken') && rt) {
-        document.getElementById('cfgRefreshToken').value = rt;
-      }
       try {
-        const res = await fetch(`/api/get-record?check=1&organizationID=${getOrgId()}`, {
-          headers: { }
-        });
+        const res = await protectedFetch(`/api/get-record?check=1&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
+        if (data.requiresAuth) return;
         if (data.authorized) {
-          if (data.refreshToken) {
-            localStorage.setItem('zoho_refresh_token', data.refreshToken);
-            if (document.getElementById('cfgRefreshToken')) document.getElementById('cfgRefreshToken').value = data.refreshToken;
-          }
           badge.className = 'auth-badge connected';
           text.textContent = 'Zoho Connected';
         } else {
@@ -3278,26 +3231,17 @@ function nudgeMaster(dTop, dLeft) {
 
     function startOAuth() {
       if (location.protocol === 'file:') {
-        alert('⚠️ Cannot connect from file:// mode.\n\nPlease double-click "start.bat" in the pw-cheque-printer folder to open http://localhost:8888, or deploy to Vercel/Netlify.');
+        alert('⚠️ Cannot connect from file:// mode.\n\nPlease double-click "start.bat" in the application folder to open http://localhost:8888.');
         return;
       }
-      const cId = document.getElementById('cfgClientId') ? document.getElementById('cfgClientId').value.trim() : '1000.GRDR1K3KJ4DMA8DOGKE35LDFI277ZH';
-      window.open('/api/oauthStart', '_blank', 'width=650,height=600');
+      window.open('/api/oauthStart', '_blank', 'width=650,height=600,noopener');
     }
 
     async function loadRecentPayments() {
       const container = document.getElementById('paymentsListContainer');
-      // security bypassed via server .env
       container.innerHTML = '<p style="color:var(--text-muted);">Loading payments from Zoho Books...</p>';
       try {
-        const rt = "";
-        const res = await protectedFetch(`/api/get-record?type=list&organizationID=${getOrgId()}`, {
-          headers: {
-            
-            
-            
-          }
-        });
+        const res = await protectedFetch(`/api/get-record?type=list&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
         if (data.requiresAuth) return;
         if (data.requiresLogin || res.status === 401) {
@@ -3305,8 +3249,7 @@ function nudgeMaster(dTop, dLeft) {
             <div style="background:#1e293b; border:1px solid #ef4444; border-radius:12px; padding:24px; text-align:center; max-width:440px; margin:24px auto;">
               <div style="font-size:32px; margin-bottom:8px;">🔒</div>
               <h4 style="color:#f87171; margin:0 0 8px;">Access Restricted</h4>
-              <p style="color:#94a3b8; font-size:12.5px; margin:0 0 16px;">IRSCL Security Key required to view recent payments.</p>
-              
+              <p style="color:#94a3b8; font-size:12.5px; margin:0 0 16px;">IRSCL Security PIN required to view recent payments.</p>
             </div>
           `;
           return;
@@ -3326,12 +3269,12 @@ function nudgeMaster(dTop, dLeft) {
               <tbody>
                 ${data.payments.map(p => `
                   <tr style="border-bottom:1px solid #334155; font-size:13px;">
-                    <td style="padding:10px 8px;">${p.date}</td>
-                    <td class="mono">${p.payment_number || '—'}</td>
-                    <td><strong>${p.vendor_name || '—'}</strong></td>
+                    <td style="padding:10px 8px;">${escapeHtml(p.date || '—')}</td>
+                    <td class="mono">${escapeHtml(p.payment_number || '—')}</td>
+                    <td><strong>${escapeHtml(p.vendor_name || '—')}</strong></td>
                     <td class="num mono" style="text-align:right;">Rs ${Number(p.amount||0).toLocaleString('en-LK', {minimumFractionDigits:2})}</td>
                     <td style="text-align:center;">
-                      <button class="btn btn-primary btn-sm" onclick="selectPayment('${p.payment_id}')">Auto-Fill &amp; Print</button>
+                      <button type="button" class="btn btn-primary btn-sm" data-payment-id="${escapeHtml(p.payment_id || '')}">Auto-Fill &amp; Print</button>
                     </td>
                   </tr>
                 `).join('')}
@@ -3339,28 +3282,28 @@ function nudgeMaster(dTop, dLeft) {
             </table>
           `;
         } else {
-          container.innerHTML = `<p style="color:var(--red);">Error loading payments: ${data.error || 'Check Zoho connection'}</p>`;
+          container.innerHTML = `<p style="color:var(--red);">Error loading payments: ${escapeHtml(data.error || 'Check Zoho connection')}</p>`;
         }
       } catch (err) {
-        container.innerHTML = `<p style="color:var(--red);">Error: ${err.message}</p>`;
+        container.innerHTML = `<p style="color:var(--red);">Error: ${escapeHtml(err.message)}</p>`;
       }
     }
+
+    document.getElementById('paymentsListContainer')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('button[data-payment-id]');
+      if (!btn) return;
+      const pid = btn.getAttribute('data-payment-id');
+      if (pid) selectPayment(pid);
+    });
 
     async function selectPayment(paymentId, switchTab = true) {
       if (switchTab) toast('Loading payment #' + paymentId + '...');
       try {
-        const rt = "";
-        const res = await protectedFetch(`/api/get-record?type=vendorpayment&id=${paymentId}&organizationID=${getOrgId()}`, {
-          headers: {
-            
-            
-            
-          }
-        });
+        const res = await protectedFetch(`/api/get-record?type=vendorpayment&id=${encodeURIComponent(paymentId)}&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
         if (data.requiresAuth) return;
         if (data.requiresLogin || res.status === 401) {
-          toast('🔒 Access Restricted: IRSCL Key required');
+          toast('🔒 Access Restricted: PIN required');
           return;
         }
         if (data.success) {
@@ -3417,12 +3360,8 @@ function nudgeMaster(dTop, dLeft) {
       setChequeRotation(savedRot);
       applyBankPreset(savedBank);
       loadServerPresets();
-      onOrganizationChange(currentOrgId, true);
+      onOrganizationChange(currentOrgId, false);
       updateLiveCheque();
-      const savedAppKey = localStorage.getItem('app_key') || '';
-      if (document.getElementById('cfgAppKey') && savedAppKey) {
-        document.getElementById('cfgAppKey').value = savedAppKey;
-      }
       const savedStub = localStorage.getItem('pw_cheque_stub_enabled');
       if (savedStub === '1') {
         const chk = document.getElementById('chkCounterfoil');

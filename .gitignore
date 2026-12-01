@@ -1,5 +1,6 @@
 .env
 tokens.json
+login_history_fallback.jsonl
 node_modules/
 .DS_Store
 *.log

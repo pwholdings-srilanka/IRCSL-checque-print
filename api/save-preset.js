@@ -1,5 +1,5 @@
 // api/save-preset.js
-// Saves bank calibration presets permanently to presets.json
+// Saves validated bank calibration presets permanently to presets.json
 const fs = require('node:fs');
 const path = require('node:path');
 const {
@@ -8,14 +8,16 @@ const {
   requireSettingsGrant,
   sendJson,
 } = require('../lib/chequeAuth');
+const { applySecurityHeaders, validatePresetPayload } = require('../lib/security');
 
 const PRESETS_FILE = path.join(__dirname, '..', 'presets.json');
 
 module.exports = async function handler(req, res) {
+  applySecurityHeaders(res);
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(200);
+    res.writeHead(204);
     res.end();
     return;
   }
@@ -31,16 +33,16 @@ module.exports = async function handler(req, res) {
   if (!await requireSettingsGrant(req, res, session)) return;
 
   try {
-    const data = await readJsonBody(req);
-    const bank = typeof data.bank === 'string' && data.bank ? data.bank : 'commercial';
-    const config = data.config && typeof data.config === 'object' && !Array.isArray(data.config)
-      ? data.config
-      : {};
+    const raw = await readJsonBody(req);
+    const { bank, config } = validatePresetPayload(raw);
 
     let currentPresets = {};
     if (fs.existsSync(PRESETS_FILE)) {
       try {
-        currentPresets = JSON.parse(fs.readFileSync(PRESETS_FILE, 'utf8'));
+        const parsed = JSON.parse(fs.readFileSync(PRESETS_FILE, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          currentPresets = parsed;
+        }
       } catch (_) {}
     }
 
@@ -54,7 +56,9 @@ module.exports = async function handler(req, res) {
       presets: currentPresets,
     });
   } catch (err) {
-    sendJson(res, 400, { error: err.message });
+    const isReadOnly = err && (err.code === 'EROFS' || err.code === 'EACCES');
+    sendJson(res, isReadOnly ? 500 : 400, {
+      error: isReadOnly ? 'Server filesystem is read-only; presets cannot be persisted on this host.' : err.message,
+    });
   }
 };
-
