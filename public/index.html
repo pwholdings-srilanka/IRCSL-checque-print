@@ -921,6 +921,10 @@
         margin-left: var(--master-left, 111.0mm) !important;
         transform: none !important;
       }
+      body.mode-cheque-stub.feed-rot-0 .cheque-paper,
+      body.mode-cheque-stub.feed-horizontal .cheque-paper {
+        margin-left: 0 !important;
+      }
 
       /* 270° Canon Clamped Tray (89mm Narrow Edge — Photo 2) */
       body.feed-rot-270 .cheque-paper,
@@ -1149,11 +1153,11 @@
             <label title="Enable attached Cheque Stub"><input type="checkbox" id="chkCounterfoil" onchange="toggleCounterfoil()"> 📋 Counterfoil / Stub (Left)</label>
             <div class="ctrl-item" id="paperSizeContainer" style="display:inline-flex; align-items:center; gap:6px; background:#0f172a; padding:3px 8px; border-radius:6px; border:1px solid #334155;">
               <span style="font-size:11.5px; font-weight:700; color:#38bdf8;">📄 Paper:</span>
-              <select id="cqPaperSize" onchange="onPaperSizeChange(this.value)" style="background:#1e293b; color:#fff; border:1px solid #475569; font-size:11.5px; padding:3px 6px; border-radius:4px; font-weight:600; cursor:pointer;" title="Select Paper Size for Print (Envelope #10 for Cheque+Stub, Envelope Monarch for Cheque Only)">
-                <option value="env10" selected>Envelope #10 (9.5" / 241mm) — Cheque + Stub</option>
+              <select id="cqPaperSize" onchange="onPaperSizeChange(this.value)" style="background:#1e293b; color:#fff; border:1px solid #475569; font-size:11.5px; padding:3px 6px; border-radius:4px; font-weight:600; cursor:pointer;" title="Select Paper Size for Print (A4 matches calibrated Rear Tray offsets)">
+                <option value="a4" selected>A4 (210mm × 297mm) — Default Rear Tray</option>
+                <option value="env10">Envelope #10 (9.5" / 241mm) — Cheque + Stub</option>
                 <option value="custom240">Custom (89mm × 240mm)</option>
                 <option value="monarch">Envelope Monarch (7.5" / 190mm) — Cheque Only</option>
-                <option value="a4">A4 (210mm × 297mm)</option>
               </select>
             </div>
           </div>
@@ -1424,9 +1428,9 @@
             </div>
 
             <div class="calib-row">
-              <span style="width:84px;" title="Stub start position from Date edge (default 166mm)">Top / Dist:</span>
-              <input type="range" id="calStubTop" min="140" max="210" step="0.5" value="166" oninput="updateCalib()">
-              <span class="val" id="valStubTop" style="width:36px; font-size:10.5px;">166mm</span>
+              <span style="width:84px;" title="Stub start position from Date edge (default 178mm)">Top / Dist:</span>
+              <input type="range" id="calStubTop" min="140" max="230" step="0.5" value="178" oninput="updateCalib()">
+              <span class="val" id="valStubTop" style="width:36px; font-size:10.5px;">178mm</span>
             </div>
             <div class="calib-row">
               <span style="width:84px;" title="Nudge all 5 lines together along width">Shift X (All):</span>
@@ -2217,9 +2221,8 @@
     }
 
     function updatePrintPageSize() {
-      const isStub = document.getElementById('chkCounterfoil')?.checked;
       const sel = document.getElementById('cqPaperSize');
-      const val = (sel && sel.value) ? sel.value : (isStub ? 'env10' : 'monarch');
+      const val = (sel && sel.value) ? sel.value : 'a4';
       const styleEl = document.getElementById('printPageStyle');
       if (!styleEl) return;
       const isLandscape = currentRotation === 0 || currentRotation === 180;
@@ -2246,11 +2249,7 @@
       document.body.classList.toggle('mode-cheque-single', !on);
       const stubBox = document.getElementById('stubControlsBox');
       if (stubBox) stubBox.style.display = on ? 'inline-flex' : 'none';
-      
-      const pSel = document.getElementById('cqPaperSize');
-      if (pSel) {
-        pSel.value = on ? 'env10' : 'monarch';
-      }
+
       updatePrintPageSize();
       updateLiveCheque();
       updateCalib();
@@ -2694,6 +2693,11 @@
           if (presetKey === 'commercial' && (parseFloat(parsed.dateTop || 0) < 20 || parseFloat(parsed.payeeTop || 0) < 35)) {
             localStorage.removeItem('pw_calib_commercial');
           } else {
+            // Migrate old BOC stubTop (166mm overlapped cheque perforation) to 178mm
+            if (presetKey === 'boc' && parsed.stubTop && parseFloat(parsed.stubTop) < 175) {
+              delete parsed.stubTop;
+              localStorage.setItem('pw_calib_boc', JSON.stringify(parsed));
+            }
             // Invalidate stale stub positions if amount line < 50mm or stubTextStart < 10mm or > 15mm or stubDateLine != 13
             if (parsed.stubAmtLine && (parseFloat(parsed.stubAmtLine) < 50 || parseFloat(parsed.stubTextStart || 0) < 10 || parseFloat(parsed.stubTextStart || 0) > 15 || parseFloat(parsed.stubDateLine || 0) !== 13)) {
               delete parsed.stubAmtLine;
@@ -3356,6 +3360,8 @@
       onDateChange();
       const savedBank = localStorage.getItem('pw_selected_bank') || 'commercial';
       if (document.getElementById('bankPreset')) document.getElementById('bankPreset').value = savedBank;
+      const savedPaper = localStorage.getItem('pw_paper_size') || 'a4';
+      if (document.getElementById('cqPaperSize')) document.getElementById('cqPaperSize').value = savedPaper;
       const savedRot = parseInt(localStorage.getItem('pw_cheque_rotation') || '270', 10);
       setChequeRotation(savedRot);
       applyBankPreset(savedBank);
