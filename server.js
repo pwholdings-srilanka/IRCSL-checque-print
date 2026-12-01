@@ -24,6 +24,10 @@ try {
 
 const routes = {
   '/api/get-record': require('./api/get-record'),
+  '/api/pin-auth': require('./api/pin-auth'),
+  '/api/session': require('./api/session'),
+  '/api/logout': require('./api/logout'),
+  '/api/settings-auth': require('./api/settings-auth'),
   '/api/oauthStart': require('./api/oauthStart'),
   '/api/oauthCallback': require('./api/oauthCallback'),
   '/api/save-preset': require('./api/save-preset'),

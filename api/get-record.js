@@ -2,12 +2,12 @@
 // Fetches records, vendor payments, expenses, or recent payments list from Zoho Books for IRSCL
 const { apiRequest, getStoredTokens, getAccessToken, ORG_ID } = require('../lib/zohoAuth');
 const { numberToWords, formatDateDigits, formatAmount } = require('../lib/words');
+const { isAcPayeeOnly } = require('../lib/paymentFields');
+const { requireSession } = require('../lib/chequeAuth');
 const url = require('url');
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Zoho-Refresh-Token');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(200);
@@ -42,6 +42,9 @@ module.exports = async function handler(req, res) {
     }));
     return;
   }
+
+  const session = await requireSession(req, res);
+  if (!session) return;
 
   let type = query.type;
   if (!type) {
@@ -118,6 +121,7 @@ module.exports = async function handler(req, res) {
       const dateDigits = formatDateDigits(p.date);
       const amountInWords = numberToWords(amount);
       const amountFormatted = formatAmount(amount);
+      const acPayeeOnly = isAcPayeeOnly(customFields);
 
       const poNum = query.po_number || query.purchaseorder_number || query.po;
       const refNum = poNum ? `${p.reference_number || ''} (PO: ${poNum})`.trim() : (p.reference_number || '');
@@ -135,6 +139,7 @@ module.exports = async function handler(req, res) {
         amountFormatted,
         amountInWords,
         bankName: printBank,
+        isAcPayeeOnly: acPayeeOnly,
         accountName: p.paid_through_account_name,
         currencySymbol: p.currency_symbol || 'Rs',
         referenceNumber: refNum,

@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --test test/words.test.js"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20.x"

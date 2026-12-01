@@ -2,17 +2,24 @@
 // Returns saved presets from presets.json
 const fs = require('node:fs');
 const path = require('node:path');
+const { requireSession, sendJson } = require('../lib/chequeAuth');
 
 const PRESETS_FILE = path.join(__dirname, '..', 'presets.json');
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(200);
     res.end();
+    return;
+  }
+
+  const session = await requireSession(req, res);
+  if (!session) return;
+
+  if (req.method !== 'GET') {
+    sendJson(res, 405, { error: 'Method not allowed.' });
     return;
   }
 
@@ -23,7 +30,6 @@ module.exports = async function handler(req, res) {
     } catch (_) {}
   }
 
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ success: true, presets }));
+  sendJson(res, 200, { success: true, presets });
 };
 

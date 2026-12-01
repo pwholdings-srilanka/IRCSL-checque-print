@@ -41,6 +41,19 @@ A modern, high-precision cheque and voucher printing system built specifically f
 5. **Direct Zoho Books Integration:**
    - 1-click **Recent Payments**: Fetches recent vendor payments directly from Zoho Books.
    - **Auto-Fill & Print**: Automatically loads Payee, Amount, converts to Words, formats Date, and updates the cheque canvas.
+   - Automatically enables cheque crossing only when the Zoho payment has **A/C Payee** selected.
+
+## PIN Authentication
+
+The application requires a 16-digit PIN before loading payment details, accessing settings, or printing. Configure `CHEQUE_PIN` and a separate random `CHEQUE_SESSION_SECRET` in the ignored local `.env` file. The PIN is validated by the backend and is never included in the frontend.
+
+Authentication sessions expire exactly two hours after sign-in and are not extended by activity. The backend protects Zoho payment data and the preset read/write APIs; the browser also verifies the session before printing and returns to the PIN screen on logout or expiry.
+
+Entering Settings Edit Mode requires fresh verification with the same PIN, even during an active application session. A signed settings grant is held only in page memory and checked by the backend preset-write API; leaving Edit Mode clears it from the browser.
+
+For Vercel, set `CHEQUE_PIN` (exactly 16 digits) and a random `CHEQUE_SESSION_SECRET` (at least 32 bytes) in **Project Settings → Environment Variables → Production**, then redeploy. Keep the existing Zoho variables configured as before. No Redis, Upstash, or external session store is required.
+
+Sessions are stateless and expire exactly two hours after issue. Without shared storage, global failed-PIN lockout and immediate server-side revocation cannot be guaranteed. Logout clears the browser cookie; a copied signed session or settings token can remain usable until its signed expiration.
 
 ---
 
