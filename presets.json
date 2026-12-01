@@ -28,7 +28,7 @@
     "stubFontSize": 10.5,
     "stubAmtFontSize": 12.5
   },
-  "_lastSaved": "2026-12-01T11:39:47.982Z",
+  "_lastSaved": "2026-11-23T16:30:00.000Z",
   "boc": {
     "masterTop": 0,
     "masterLeft": 81,
@@ -47,8 +47,8 @@
     "wordsLeft": 20,
     "amtTop": 41,
     "amtRight": 32,
-    "stubTop": 178,
-    "stubShiftX": 3,
+    "stubTop": 166,
+    "stubShiftX": 0,
     "stubTextStart": 11.5,
     "stubDateLine": 13,
     "stubPayeeLine": 20,
