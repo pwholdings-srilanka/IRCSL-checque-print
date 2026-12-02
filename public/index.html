@@ -1829,22 +1829,22 @@
       },
       boc: {
         masterTop: 0,
-        masterLeft: 79.0,
-        dateTop: 5.0,
-        dateLeft: 127.0,
-        dateSpacing: 0.8,
-        dateBoxWidth: 4.8,
+        masterLeft: 83.0,
+        dateTop: 16.0,
+        dateLeft: 119.5,
+        dateSpacing: 1.4,
+        dateBoxWidth: 5.0,
         dateFontSize: 13.5,
         dateFormat: 'skip_20',
-        crossTop: 4.0,
-        crossLeft: 6.0,
+        crossTop: 12.0,
+        crossLeft: 64.0,
         crossWidth: 45.0,
-        payeeTop: 21.0,
-        payeeLeft: 24.0,
-        wordsTop: 32.0,
-        wordsLeft: 24.0,
-        amtTop: 44.0,
-        amtRight: 35.0
+        payeeTop: 29.0,
+        payeeLeft: 20.0,
+        wordsTop: 39.5,
+        wordsLeft: 20.0,
+        amtTop: 43.5,
+        amtRight: 32.0
       },
       seylan: {
         masterTop: 0,
@@ -2695,10 +2695,19 @@
         if (res.ok) {
           const data = await res.json();
           if (data && data.presets) {
+            const serverVer = data.presets._lastSaved || '';
+            const localVer = localStorage.getItem('pw_server_presets_ver') || '';
+            const verChanged = serverVer && serverVer !== localVer;
             Object.keys(data.presets).forEach(bank => {
               if (bank.startsWith('_')) return;
               BANK_PRESETS[bank] = { ...BANK_PRESETS[bank], ...data.presets[bank] };
+              if (verChanged) {
+                try { localStorage.removeItem('pw_calib_' + bank); } catch (_) {}
+              }
             });
+            if (verChanged) {
+              try { localStorage.setItem('pw_server_presets_ver', serverVer); } catch (_) {}
+            }
             const curBank = document.getElementById('bankPreset')?.value || 'commercial';
             applyBankPreset(curBank);
           }
