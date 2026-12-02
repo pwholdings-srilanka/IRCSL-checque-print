@@ -3,3 +3,7 @@ deployment:
   tasks:
     - export DEPLOYPATH=/home/pwholdin/ircsl-cheque.pwholdings.lk
     - /bin/cp -r * $DEPLOYPATH
+    - /bin/touch $DEPLOYPATH/.htaccess
+    - /bin/sed -i '/^# BEGIN IRSCL SECURITY$/,/^# END IRSCL SECURITY$/d' $DEPLOYPATH/.htaccess
+    - echo "" >> $DEPLOYPATH/.htaccess
+    - /bin/cat .htaccess >> $DEPLOYPATH/.htaccess

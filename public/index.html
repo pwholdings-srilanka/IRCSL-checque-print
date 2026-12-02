@@ -252,7 +252,7 @@
           return;
         }
         input.value = '';
-        window.location.replace(window.location.pathname + window.location.search);
+        window.location.replace('/' + window.location.search);
       } catch (_) {
         setPinAuthMessage('Unable to reach the authentication service. Please retry.');
       } finally {

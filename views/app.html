@@ -1755,7 +1755,7 @@
       setSettingsEditMode(false);
       clearSensitivePaymentData();
       document.getElementById('appRoot').hidden = true;
-      window.location.replace(window.location.pathname + window.location.search);
+      window.location.replace('/' + window.location.search);
     }
 
     function scheduleSessionExpiry(expiresAt) {

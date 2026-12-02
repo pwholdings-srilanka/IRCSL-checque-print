@@ -1,0 +1,19 @@
+# BEGIN IRSCL SECURITY
+Options -Indexes
+
+<FilesMatch "^(\.env.*|tokens\.json|presets\.json|.*\.jsonl|package(-lock)?\.json|server\.js|app\.js|vercel\.json|\.cpanel\.yml|\.gitignore|\.htaccess|README\.md|start\.bat)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(views|lib|public|node_modules|\.git)(/|$) - [F,L]
+  RewriteRule ^api/.*\.js$ - [F,L]
+</IfModule>
+# END IRSCL SECURITY
