@@ -7,3 +7,5 @@ deployment:
     - /bin/sed -i '/^# BEGIN IRSCL SECURITY$/,/^# END IRSCL SECURITY$/d' $DEPLOYPATH/.htaccess
     - echo "" >> $DEPLOYPATH/.htaccess
     - /bin/cat .htaccess >> $DEPLOYPATH/.htaccess
+    - /bin/mkdir -p $DEPLOYPATH/tmp
+    - /bin/touch $DEPLOYPATH/tmp/restart.txt

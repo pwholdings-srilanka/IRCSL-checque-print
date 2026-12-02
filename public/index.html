@@ -1742,11 +1742,8 @@
     document.addEventListener('keydown', event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
         event.preventDefault();
-        if (!document.getElementById('appRoot').hidden) printCheque();
+        printCheque();
       }
-    });
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !document.getElementById('appRoot').hidden) checkApplicationSession();
     });
     window.addEventListener('afterprint', () => {
       document.body.classList.remove('cheque-print-authorized');
@@ -2859,9 +2856,8 @@
       try {
         const res = await protectedFetch(`/api/get-record?type=list&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
-        if (data.requiresAuth) return;
-        if (data.requiresLogin || res.status === 401) {
-          sel.innerHTML = '<option value="">🔒 Authentication Required</option>';
+        if (data.requiresAuth || data.requiresLogin || res.status === 401) {
+          sel.innerHTML = '<option value="">🔒 Server Restart Required — Click to Retry</option>';
           return;
         }
         if (data.success && data.payments && data.payments.length > 0) {
@@ -2926,9 +2922,8 @@
 
         const res = await protectedFetch(fetchUrl);
         const data = await res.json();
-        if (data.requiresAuth) return;
-        if (data.requiresLogin || res.status === 401) {
-          toast('🔒 Access Restricted: PIN required');
+        if (data.requiresAuth || data.requiresLogin || res.status === 401) {
+          toast('🔒 Server Restart Required — please refresh after restarting Node app');
           loadQuickPayments(false);
           return;
         }
@@ -2999,7 +2994,11 @@
       try {
         const res = await protectedFetch(`/api/get-record?check=1&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
-        if (data.requiresAuth) return;
+        if (data.requiresAuth) {
+          badge.className = 'auth-badge disconnected';
+          text.textContent = 'Restart App';
+          return;
+        }
         if (data.authorized) {
           badge.className = 'auth-badge connected';
           text.textContent = 'Zoho Connected';
@@ -3027,13 +3026,12 @@
       try {
         const res = await protectedFetch(`/api/get-record?type=list&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
-        if (data.requiresAuth) return;
-        if (data.requiresLogin || res.status === 401) {
+        if (data.requiresAuth || data.requiresLogin || res.status === 401) {
           container.innerHTML = `
             <div style="background:#1e293b; border:1px solid #ef4444; border-radius:12px; padding:24px; text-align:center; max-width:440px; margin:24px auto;">
               <div style="font-size:32px; margin-bottom:8px;">🔒</div>
-              <h4 style="color:#f87171; margin:0 0 8px;">Access Restricted</h4>
-              <p style="color:#94a3b8; font-size:12.5px; margin:0 0 16px;">IRSCL Security PIN required to view recent payments.</p>
+              <h4 style="color:#f87171; margin:0 0 8px;">Server Restart Required</h4>
+              <p style="color:#94a3b8; font-size:12.5px; margin:0 0 16px;">Please restart the Node.js application on cPanel and refresh this page.</p>
             </div>
           `;
           return;
@@ -3085,9 +3083,8 @@
       try {
         const res = await protectedFetch(`/api/get-record?type=vendorpayment&id=${encodeURIComponent(paymentId)}&organizationID=${encodeURIComponent(getOrgId())}`);
         const data = await res.json();
-        if (data.requiresAuth) return;
-        if (data.requiresLogin || res.status === 401) {
-          toast('🔒 Access Restricted: PIN required');
+        if (data.requiresAuth || data.requiresLogin || res.status === 401) {
+          toast('🔒 Server Restart Required — please refresh after restarting Node app');
           return;
         }
         if (data.success) {
