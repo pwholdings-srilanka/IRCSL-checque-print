@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { applySecurityHeaders } = require('./lib/security');
 const { closePool } = require('./lib/loginHistory');
+const appEntryHandler = require('./api/app');
 
 // Auto-load .env file if present
 try {
@@ -37,7 +38,6 @@ const routes = {
 };
 
 const staticFiles = new Set([
-  'index.html',
   'fonts/plus-jakarta-sans.woff2',
   'fonts/space-mono-400.woff2',
   'fonts/space-mono-700.woff2',
@@ -83,24 +83,28 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Handle root callback if Zoho redirected to /?code=...
-  if ((pathname === '/' || pathname === '/index.html') && parsedUrl.searchParams.has('code')) {
-    req.query = Object.fromEntries(parsedUrl.searchParams);
-    req.query.isRootCallback = '1';
-    try {
-      await routes['/api/oauthCallback'](req, res);
-    } catch (err) {
-      console.error('[server] oauthCallback error:', err && err.message ? err.message : err);
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+  // Handle root entry page (server-side auth gate) and Zoho OAuth callback
+  if (pathname === '/' || pathname === '/index.html') {
+    if (parsedUrl.searchParams.has('code')) {
+      req.query = Object.fromEntries(parsedUrl.searchParams);
+      req.query.isRootCallback = '1';
+      try {
+        await routes['/api/oauthCallback'](req, res);
+      } catch (err) {
+        console.error('[server] oauthCallback error:', err && err.message ? err.message : err);
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        }
+        res.end(JSON.stringify({ error: 'OAuth callback error.' }));
       }
-      res.end(JSON.stringify({ error: 'OAuth callback error.' }));
+      return;
     }
+    await appEntryHandler(req, res);
     return;
   }
 
-  // Route whitelisted static files
-  const filename = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  // Route whitelisted public assets (fonts only)
+  const filename = pathname.replace(/^\/+/, '');
   if (!staticFiles.has(filename)) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('404 Not Found');
