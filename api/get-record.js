@@ -3,7 +3,7 @@
 const { apiRequest, getStoredTokens, getAccessToken, ORG_ID } = require('../lib/zohoAuth');
 const { numberToWords, formatDateDigits, formatAmount } = require('../lib/words');
 const { isAcPayeeOnly } = require('../lib/paymentFields');
-const { requireSession, sendJson } = require('../lib/chequeAuth');
+const { sendJson } = require('../lib/chequeAuth');
 const { applySecurityHeaders, validateOrgId, validateRecordId } = require('../lib/security');
 const url = require('node:url');
 
@@ -21,9 +21,6 @@ module.exports = async function handler(req, res) {
     sendJson(res, 405, { error: 'Method not allowed.' });
     return;
   }
-
-  const session = await requireSession(req, res);
-  if (!session) return;
 
   const query = req.query || url.parse(req.url, true).query || {};
 

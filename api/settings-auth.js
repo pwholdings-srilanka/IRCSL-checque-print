@@ -1,13 +1,14 @@
 const {
   checkPinRateLimit,
   clearPinFailures,
+  createSessionToken,
   createSettingsGrantToken,
   getConfiguration,
   readJsonBody,
   recordPinFailure,
-  requireSession,
   safePinMatch,
   sendJson,
+  sessionCookie,
 } = require('../lib/chequeAuth');
 const { recordLoginEvent } = require('../lib/loginHistory');
 
@@ -28,9 +29,6 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const session = await requireSession(req, res);
-  if (!session) return;
-
   let body = {};
   try {
     body = await readJsonBody(req);
@@ -45,7 +43,6 @@ module.exports = async function handler(req, res) {
       eventType: 'settings_rate_limited',
       success: false,
       failureReason: 'rate_limited',
-      sessionJti: session.jti,
       clientMeta,
     });
     res.setHeader('Retry-After', String(rate.retryAfterSeconds));
@@ -66,7 +63,6 @@ module.exports = async function handler(req, res) {
         eventType: 'settings_unlock_failed',
         success: false,
         failureReason: 'invalid_pin',
-        sessionJti: session.jti,
         clientMeta,
       });
       sendJson(res, 401, { error: 'Authentication failed.' });
@@ -74,6 +70,7 @@ module.exports = async function handler(req, res) {
     }
 
     clearPinFailures(req);
+    const session = createSessionToken();
     const grant = createSettingsGrantToken(session);
     await recordLoginEvent(req, {
       eventType: 'settings_unlock_success',
@@ -81,6 +78,7 @@ module.exports = async function handler(req, res) {
       sessionJti: session.jti,
       clientMeta,
     });
+    res.setHeader('Set-Cookie', sessionCookie(session.token));
     sendJson(res, 200, { authorized: true, settingsAuthorization: grant });
   } catch (_) {
     sendJson(res, 503, { error: 'Settings authorization is temporarily unavailable.' });

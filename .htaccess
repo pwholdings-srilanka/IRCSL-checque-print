@@ -13,7 +13,7 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^(views|lib|public|node_modules|\.git)(/|$) - [F,L]
+  RewriteRule ^(lib|public|node_modules|\.git)(/|$) - [F,L]
   RewriteRule ^api/.*\.js$ - [F,L]
 </IfModule>
 # END IRSCL SECURITY
