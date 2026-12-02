@@ -3,7 +3,7 @@
 const { apiRequest, getStoredTokens, getAccessToken, ORG_ID } = require('../lib/zohoAuth');
 const { numberToWords, formatDateDigits, formatAmount } = require('../lib/words');
 const { isAcPayeeOnly } = require('../lib/paymentFields');
-const { sendJson } = require('../lib/chequeAuth');
+const { requireSession, requireSettingsGrant, sendJson } = require('../lib/chequeAuth');
 const { applySecurityHeaders, validateOrgId, validateRecordId } = require('../lib/security');
 const url = require('node:url');
 
@@ -67,8 +67,12 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    // Organizations list (minimized fields)
+    // Organizations list (minimized fields, PIN-locked)
     if (type === 'organizations' || type === 'orgs') {
+      const session = await requireSession(req, res);
+      if (!session) return;
+      if (!requireSettingsGrant(req, res, session)) return;
+
       const apiRes = await apiRequest('GET', '/organizations', null, orgId);
       const rawOrgs = (apiRes.data && apiRes.data.organizations) || [];
       const organizations = rawOrgs.map(o => ({
@@ -80,8 +84,12 @@ module.exports = async function handler(req, res) {
       return;
     }
 
-    // Recent payments list (minimized projection: prevents exposing raw Zoho internal fields)
+    // Recent payments list (minimized projection, PIN-locked)
     if (type === 'list') {
+      const session = await requireSession(req, res);
+      if (!session) return;
+      if (!requireSettingsGrant(req, res, session)) return;
+
       const apiRes = await apiRequest('GET', '/vendorpayments?per_page=50&sort_column=date&sort_order=D', null, orgId);
       if (apiRes.status >= 400) {
         sendJson(res, 200, { success: false, error: 'Failed to load payments from Zoho Books.' });
